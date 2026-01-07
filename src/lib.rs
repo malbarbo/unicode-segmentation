@@ -49,7 +49,13 @@
 //! unicode-segmentation = "1.9.0"
 //! ```
 
-#![deny(missing_docs, unsafe_code)]
+#![deny(
+    missing_docs,
+    clippy::indexing_slicing,
+    clippy::string_slice,
+    clippy::unwrap_used,
+    clippy::panic
+)]
 #![doc(
     html_logo_url = "https://unicode-rs.github.io/unicode-rs_sm.png",
     html_favicon_url = "https://unicode-rs.github.io/unicode-rs_sm.png"
@@ -58,6 +64,8 @@
 
 #[cfg(test)]
 extern crate std;
+
+use core::ops::{Range, RangeFrom, RangeTo};
 
 pub use grapheme::{GraphemeCursor, GraphemeIncomplete};
 pub use grapheme::{GraphemeIndices, Graphemes};
@@ -295,5 +303,60 @@ impl UnicodeSegmentation for str {
     #[inline]
     fn split_sentence_bound_indices(&self) -> USentenceBoundIndices<'_> {
         sentence::new_sentence_bound_indices(self)
+    }
+}
+
+pub(crate) trait GetAt<Index, R: ?Sized> {
+    fn at(&self, index: Index) -> &R;
+}
+
+impl<T> GetAt<usize, T> for [T] {
+    #[inline(always)]
+    fn at(&self, index: usize) -> &T {
+        #[cfg(not(feature = "no_panic"))]
+        let r = &self[index];
+        #[cfg(feature = "no_panic")]
+        let r = unsafe { self.get_unchecked(index) };
+        r
+    }
+}
+
+impl<T> GetAt<Range<usize>, [T]> for [T] {
+    fn at(&self, index: Range<usize>) -> &[T] {
+        #[cfg(not(feature = "no_panic"))]
+        let r = &self[index];
+        #[cfg(feature = "no_panic")]
+        let r = unsafe { self.get_unchecked(index) };
+        r
+    }
+}
+
+impl GetAt<Range<usize>, str> for str {
+    fn at(&self, index: Range<usize>) -> &str {
+        #[cfg(not(feature = "no_panic"))]
+        let r = &self[index];
+        #[cfg(feature = "no_panic")]
+        let r = unsafe { self.get_unchecked(index) };
+        r
+    }
+}
+
+impl GetAt<RangeTo<usize>, str> for str {
+    fn at(&self, index: RangeTo<usize>) -> &str {
+        #[cfg(not(feature = "no_panic"))]
+        let r = &self[index];
+        #[cfg(feature = "no_panic")]
+        let r = unsafe { self.get_unchecked(index) };
+        r
+    }
+}
+
+impl GetAt<RangeFrom<usize>, str> for str {
+    fn at(&self, index: RangeFrom<usize>) -> &str {
+        #[cfg(not(feature = "no_panic"))]
+        let r = &self[index];
+        #[cfg(feature = "no_panic")]
+        let r = unsafe { self.get_unchecked(index) };
+        r
     }
 }

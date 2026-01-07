@@ -17,11 +17,11 @@ according to Unicode Standard Annex #29 rules.
 """
 
 include = [
-    "COPYRIGHT", 
-    "LICENSE-MIT", 
-    "LICENSE-APACHE", 
-    "Cargo.toml", 
-    "src/**/*.rs", 
+    "COPYRIGHT",
+    "LICENSE-MIT",
+    "LICENSE-APACHE",
+    "Cargo.toml",
+    "src/**/*.rs",
     "README.md",
     "tests/**/*.rs",
     "benches/**/*.rs",
@@ -29,6 +29,7 @@ include = [
 
 [features]
 no_std = [] # This is a no-op, preserved for backward compatibility only.
+no_panic = []
 
 [dev-dependencies]
 quickcheck = "0.7"
@@ -50,4 +51,3 @@ harness = false
 [[bench]]
 name = "unicode_word_indices"
 harness = false
-

@@ -10,7 +10,7 @@
 
 use core::cmp;
 
-use crate::tables::grapheme::GraphemeCat;
+use crate::{tables::grapheme::GraphemeCat, GetAt};
 
 /// External iterator for grapheme clusters and byte offsets.
 ///
@@ -99,7 +99,8 @@ impl<'a> Graphemes<'a> {
     /// assert_eq!(iter.as_str(), "");
     /// ```
     pub fn as_str(&self) -> &'a str {
-        &self.string[self.cursor.cur_cursor()..self.cursor_back.cur_cursor()]
+        self.string
+            .at(self.cursor.cur_cursor()..self.cursor_back.cur_cursor())
     }
 }
 
@@ -118,24 +119,29 @@ impl<'a> Iterator for Graphemes<'a> {
         if start == self.cursor_back.cur_cursor() {
             return None;
         }
-        let next = self.cursor.next_boundary(self.string, 0).unwrap().unwrap();
-        Some(&self.string[start..next])
+        if let Ok(Some(next)) = self.cursor.next_boundary(self.string, 0) {
+            Some(self.string.at(start..next))
+        } else {
+            None
+        }
     }
 }
 
 impl<'a> DoubleEndedIterator for Graphemes<'a> {
     #[inline]
+    #[allow(unreachable_code)]
     fn next_back(&mut self) -> Option<&'a str> {
         let end = self.cursor_back.cur_cursor();
         if end == self.cursor.cur_cursor() {
             return None;
         }
-        let prev = self
-            .cursor_back
-            .prev_boundary(self.string, 0)
-            .unwrap()
-            .unwrap();
-        Some(&self.string[prev..end])
+        if let Ok(Some(prev)) = self.cursor_back.prev_boundary(self.string, 0) {
+            return Some(self.string.at(prev..end));
+        } else {
+            #[cfg(not(feature = "no_panic"))]
+            panic!();
+        }
+        None
     }
 }
 
@@ -412,13 +418,22 @@ impl GraphemeCursor {
     /// ```
     pub fn provide_context(&mut self, chunk: &str, chunk_start: usize) {
         use crate::tables::grapheme as gr;
+        #[cfg(not(feature = "no_panic"))]
         assert!(chunk_start.saturating_add(chunk.len()) == self.pre_context_offset.unwrap());
         self.pre_context_offset = None;
         if self.is_extended && chunk_start + chunk.len() == self.offset {
-            let ch = chunk.chars().next_back().unwrap();
-            if self.grapheme_category(ch) == gr::GC_Prepend {
-                self.decide(false); // GB9b
-                return;
+            if let Some(cat) = chunk
+                .chars()
+                .next_back()
+                .map(|ch| self.grapheme_category(ch))
+            {
+                if cat == gr::GC_Prepend {
+                    self.decide(false); // GB9b
+                    return;
+                }
+            } else {
+                #[cfg(not(feature = "no_panic"))]
+                panic!()
             }
         }
         match self.state {
@@ -427,8 +442,16 @@ impl GraphemeCursor {
             GraphemeState::Emoji => self.handle_emoji(chunk, chunk_start),
             _ => {
                 if self.cat_before.is_none() && self.offset == chunk.len() + chunk_start {
-                    let ch = chunk.chars().next_back().unwrap();
-                    self.cat_before = Some(self.grapheme_category(ch));
+                    if let Some(cat) = chunk
+                        .chars()
+                        .next_back()
+                        .map(|ch| self.grapheme_category(ch))
+                    {
+                        self.cat_before = Some(cat);
+                    } else {
+                        #[cfg(not(feature = "no_panic"))]
+                        panic!()
+                    }
                 }
             }
         }
@@ -458,6 +481,9 @@ impl GraphemeCursor {
         } else if let Some(pre_context_offset) = self.pre_context_offset {
             Err(GraphemeIncomplete::PreContext(pre_context_offset))
         } else {
+            #[cfg(feature = "no_panic")]
+            return Err(GraphemeIncomplete::InvalidOffset);
+            #[cfg(not(feature = "no_panic"))]
             unreachable!("inconsistent state");
         }
     }
@@ -608,16 +634,29 @@ impl GraphemeCursor {
         }
         let offset_in_chunk = self.offset.saturating_sub(chunk_start);
         if self.cat_after.is_none() {
-            let ch = chunk[offset_in_chunk..].chars().next().unwrap();
-            self.cat_after = Some(self.grapheme_category(ch));
+            if let Some(cat) = chunk
+                .at(offset_in_chunk..)
+                .chars()
+                .next()
+                .map(|ch| self.grapheme_category(ch))
+            {
+                self.cat_after = Some(cat);
+            } else {
+                #[cfg(not(feature = "no_panic"))]
+                panic!()
+            }
         }
         if self.offset == chunk_start {
             let mut need_pre_context = true;
-            match self.cat_after.unwrap() {
-                gr::GC_InCB_Consonant => self.state = GraphemeState::InCbConsonant,
-                gr::GC_Regional_Indicator => self.state = GraphemeState::Regional,
-                gr::GC_Extended_Pictographic => self.state = GraphemeState::Emoji,
-                _ => need_pre_context = self.cat_before.is_none(),
+            match self.cat_after {
+                Some(gr::GC_InCB_Consonant) => self.state = GraphemeState::InCbConsonant,
+                Some(gr::GC_Regional_Indicator) => self.state = GraphemeState::Regional,
+                Some(gr::GC_Extended_Pictographic) => self.state = GraphemeState::Emoji,
+                Some(_) => need_pre_context = self.cat_before.is_none(),
+                _ => {
+                    #[cfg(not(feature = "no_panic"))]
+                    panic!()
+                }
             }
             if need_pre_context {
                 self.pre_context_offset = Some(chunk_start);
@@ -625,10 +664,35 @@ impl GraphemeCursor {
             }
         }
         if self.cat_before.is_none() {
-            let ch = chunk[..offset_in_chunk].chars().next_back().unwrap();
-            self.cat_before = Some(self.grapheme_category(ch));
+            if let Some(cat) = chunk
+                .at(..offset_in_chunk)
+                .chars()
+                .next_back()
+                .map(|ch| self.grapheme_category(ch))
+            {
+                self.cat_before = Some(cat);
+            } else {
+                #[cfg(not(feature = "no_panic"))]
+                panic!()
+            }
         }
-        match check_pair(self.cat_before.unwrap(), self.cat_after.unwrap()) {
+        let cat_before = if let Some(cat_before) = self.cat_before {
+            cat_before
+        } else {
+            #[cfg(feature = "no_panic")]
+            return Err(GraphemeIncomplete::InvalidOffset);
+            #[cfg(not(feature = "no_panic"))]
+            panic!()
+        };
+        let cat_after = if let Some(cat_after) = self.cat_after {
+            cat_after
+        } else {
+            #[cfg(feature = "no_panic")]
+            return Err(GraphemeIncomplete::InvalidOffset);
+            #[cfg(not(feature = "no_panic"))]
+            panic!()
+        };
+        match check_pair(cat_before, cat_after) {
             PairResult::NotBreak => self.decision(false),
             PairResult::Break => self.decision(true),
             PairResult::Extended => {
@@ -636,18 +700,18 @@ impl GraphemeCursor {
                 self.decision(!is_extended)
             }
             PairResult::InCbConsonant => {
-                self.handle_incb_consonant(&chunk[..offset_in_chunk], chunk_start);
+                self.handle_incb_consonant(chunk.at(..offset_in_chunk), chunk_start);
                 self.is_boundary_result()
             }
             PairResult::Regional => {
                 if let Some(ris_count) = self.ris_count {
                     return self.decision((ris_count % 2) == 0);
                 }
-                self.handle_regional(&chunk[..offset_in_chunk], chunk_start);
+                self.handle_regional(chunk.at(..offset_in_chunk), chunk_start);
                 self.is_boundary_result()
             }
             PairResult::Emoji => {
-                self.handle_emoji(&chunk[..offset_in_chunk], chunk_start);
+                self.handle_emoji(chunk.at(..offset_in_chunk), chunk_start);
                 self.is_boundary_result()
             }
         }
@@ -694,7 +758,7 @@ impl GraphemeCursor {
         if self.offset == self.len {
             return Ok(None);
         }
-        let mut iter = chunk[self.offset.saturating_sub(chunk_start)..].chars();
+        let mut iter = chunk.at(self.offset.saturating_sub(chunk_start)..).chars();
         let mut ch = match iter.next() {
             Some(ch) => ch,
             None => return Err(GraphemeIncomplete::NextChunk),
@@ -716,10 +780,15 @@ impl GraphemeCursor {
                 } else if !crate::tables::derived_property::InCB_Extend(ch) {
                     self.incb_linker_count = Some(0);
                 }
-                if self.cat_before.unwrap() == GraphemeCat::GC_Regional_Indicator {
-                    self.ris_count = self.ris_count.map(|c| c + 1);
+                if let Some(cat_before) = self.cat_before {
+                    if cat_before == GraphemeCat::GC_Regional_Indicator {
+                        self.ris_count = self.ris_count.map(|c| c + 1);
+                    } else {
+                        self.ris_count = Some(0);
+                    }
                 } else {
-                    self.ris_count = Some(0);
+                    #[cfg(not(feature = "no_panic"))]
+                    panic!()
                 }
                 if let Some(next_ch) = iter.next() {
                     ch = next_ch;
@@ -784,10 +853,18 @@ impl GraphemeCursor {
         if self.offset == chunk_start {
             return Err(GraphemeIncomplete::PrevChunk);
         }
-        let mut iter = chunk[..self.offset.saturating_sub(chunk_start)]
+        let mut iter = chunk
+            .at(..self.offset.saturating_sub(chunk_start))
             .chars()
             .rev();
-        let mut ch = iter.next().unwrap();
+        let mut ch = if let Some(ch) = iter.next() {
+            ch
+        } else {
+            #[cfg(feature = "no_panic")]
+            return Err(GraphemeIncomplete::PrevChunk);
+            #[cfg(not(feature = "no_panic"))]
+            panic!();
+        };
         loop {
             if self.offset == chunk_start {
                 self.resuming = true;

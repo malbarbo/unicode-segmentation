@@ -11,9 +11,11 @@
 use core::cmp;
 use core::iter::Filter;
 
+use crate::GetAt;
+
 // All of the logic for forward iteration over sentences
 mod fwd {
-    use crate::tables::sentence::SentenceCat;
+    use crate::{tables::sentence::SentenceCat, GetAt};
     use core::cmp;
 
     // Describe a parsed part of source string as described in this table:
@@ -102,11 +104,11 @@ mod fwd {
     fn match_sb8(state: &SentenceBreaksState, ahead: &str) -> bool {
         let &SentenceBreaksState(parts) = state;
         let mut idx = if parts[3] == StatePart::SpPlus { 2 } else { 3 };
-        if parts[idx] == StatePart::ClosePlus {
+        if *parts.at(idx) == StatePart::ClosePlus {
             idx -= 1
         }
 
-        if parts[idx] == StatePart::ATerm {
+        if *parts.at(idx) == StatePart::ATerm {
             use crate::tables::sentence as se;
 
             for next_char in ahead.chars() {
@@ -133,10 +135,10 @@ mod fwd {
         // SATerm Close* Sp*
         let &SentenceBreaksState(parts) = state;
         let mut idx = if parts[3] == StatePart::SpPlus { 2 } else { 3 };
-        if parts[idx] == StatePart::ClosePlus {
+        if *parts.at(idx) == StatePart::ClosePlus {
             idx -= 1
         }
-        parts[idx] == StatePart::STerm || parts[idx] == StatePart::ATerm
+        *parts.at(idx) == StatePart::STerm || *parts.at(idx) == StatePart::ATerm
     }
 
     // https://unicode.org/reports/tr29/#SB9
@@ -148,7 +150,7 @@ mod fwd {
         } else {
             3
         };
-        parts[idx] == StatePart::STerm || parts[idx] == StatePart::ATerm
+        *parts.at(idx) == StatePart::STerm || *parts.at(idx) == StatePart::ATerm
     }
 
     // https://unicode.org/reports/tr29/#SB11
@@ -160,14 +162,14 @@ mod fwd {
             _ => 3,
         };
 
-        if parts[idx] == StatePart::SpPlus {
+        if *parts.at(idx) == StatePart::SpPlus {
             idx -= 1
         }
-        if parts[idx] == StatePart::ClosePlus {
+        if *parts.at(idx) == StatePart::ClosePlus {
             idx -= 1
         }
 
-        parts[idx] == StatePart::STerm || parts[idx] == StatePart::ATerm
+        *parts.at(idx) == StatePart::STerm || *parts.at(idx) == StatePart::ATerm
     }
 
     impl<'a> Iterator for SentenceBreaks<'a> {
@@ -185,7 +187,7 @@ mod fwd {
         fn next(&mut self) -> Option<usize> {
             use crate::tables::sentence as se;
 
-            for next_char in self.string[self.pos..].chars() {
+            for next_char in self.string.at(self.pos..).chars() {
                 let position_before = self.pos;
                 let state_before = self.state.clone();
 
@@ -225,7 +227,7 @@ mod fwd {
                     }
 
                     // SB8 https://unicode.org/reports/tr29/#SB8
-                    _ if match_sb8(&state_before, &self.string[position_before..]) => continue,
+                    _ if match_sb8(&state_before, self.string.at(position_before..)) => continue,
 
                     // SB8a https://unicode.org/reports/tr29/#SB8a
                     SentenceCat::SC_SContinue | SentenceCat::SC_STerm | SentenceCat::SC_ATerm
@@ -391,10 +393,16 @@ impl<'a> Iterator for USentenceBounds<'a> {
         }
 
         if let Some(break_pos) = self.iter.next() {
-            let start_pos = self.sentence_start.unwrap();
-            let sentence = &self.iter.string[start_pos..break_pos];
-            self.sentence_start = Some(break_pos);
-            Some(sentence)
+            if let Some(start_pos) = self.sentence_start {
+                let sentence = self.iter.string.at(start_pos..break_pos);
+                self.sentence_start = Some(break_pos);
+                Some(sentence)
+            } else {
+                #[cfg(feature = "no_panic")]
+                return None;
+                #[cfg(not(feature = "no_panic"))]
+                panic!();
+            }
         } else {
             None
         }

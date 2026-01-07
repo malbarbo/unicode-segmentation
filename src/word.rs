@@ -12,6 +12,7 @@ use core::cmp;
 use core::iter::Filter;
 
 use crate::tables::word::WordCat;
+use crate::GetAt;
 
 /// An iterator over the substrings of a string which, after splitting the string on
 /// [word boundaries](http://www.unicode.org/reports/tr29/#Word_Boundaries),
@@ -248,7 +249,7 @@ impl<'a> Iterator for UWordBounds<'a> {
             // if there's a category cached, grab it
             cat = match self.cat {
                 None => wd::word_category(ch).2,
-                _ => self.cat.take().unwrap(),
+                _ => self.cat.take()?,
             };
             take_cat = true;
 
@@ -402,6 +403,9 @@ impl<'a> Iterator for UWordBounds<'a> {
                     }
                 },
                 Regional(_) => {
+                    #[cfg(feature = "no_panic")]
+                    return None;
+                    #[cfg(not(feature = "no_panic"))]
                     unreachable!("RegionalState::Unknown should not occur on forward iteration")
                 }
                 Emoji => {
@@ -435,7 +439,7 @@ impl<'a> Iterator for UWordBounds<'a> {
         }
 
         self.cat = if take_curr {
-            idx = idx + self.string[idx..].chars().next().unwrap().len_utf8();
+            idx = idx + self.string.at(idx..).chars().next()?.len_utf8();
             None
         } else if take_cat {
             Some(cat)
@@ -443,8 +447,8 @@ impl<'a> Iterator for UWordBounds<'a> {
             None
         };
 
-        let retstr = &self.string[..idx];
-        self.string = &self.string[idx..];
+        let retstr = self.string.at(..idx);
+        self.string = self.string.at(idx..);
         Some(retstr)
     }
 }
@@ -462,7 +466,7 @@ impl<'a> DoubleEndedIterator for UWordBounds<'a> {
         let mut take_curr = true;
         let mut take_cat = true;
         let mut idx = self.string.len();
-        idx -= self.string.chars().next_back().unwrap().len_utf8();
+        idx -= self.string.chars().next_back()?.len_utf8();
         let mut previdx = idx;
         let mut saveidx = idx;
         let mut state = Start;
@@ -478,7 +482,7 @@ impl<'a> DoubleEndedIterator for UWordBounds<'a> {
             // if there's a category cached, grab it
             cat = match self.catb {
                 None => wd::word_category(ch).2,
-                _ => self.catb.take().unwrap(),
+                _ => self.catb.take()?,
             };
             take_cat = true;
 
@@ -611,7 +615,9 @@ impl<'a> DoubleEndedIterator for UWordBounds<'a> {
                     // rule WB13c
                     wd::WC_Regional_Indicator => {
                         if regional_state == RegionalState::Unknown {
-                            let count = self.string[..previdx]
+                            let count = self
+                                .string
+                                .at(..previdx)
                                 .chars()
                                 .rev()
                                 .map(|c| wd::word_category(c).2)
@@ -683,8 +689,8 @@ impl<'a> DoubleEndedIterator for UWordBounds<'a> {
             }
         };
 
-        let retstr = &self.string[idx..];
-        self.string = &self.string[..idx];
+        let retstr = self.string.at(idx..);
+        self.string = self.string.at(..idx);
         Some(retstr)
     }
 }
@@ -709,10 +715,16 @@ impl<'a> UWordBounds<'a> {
     #[inline]
     fn get_next_cat(&self, idx: usize) -> Option<WordCat> {
         use crate::tables::word as wd;
-        let nidx = idx + self.string[idx..].chars().next().unwrap().len_utf8();
+        let nidx = idx + self.string.at(idx..).chars().next()?.len_utf8();
         if nidx < self.string.len() {
-            let nch = self.string[nidx..].chars().next().unwrap();
-            Some(wd::word_category(nch).2)
+            if let Some(nch) = self.string.at(nidx..).chars().next() {
+                Some(wd::word_category(nch).2)
+            } else {
+                #[cfg(feature = "no_panic")]
+                return None;
+                #[cfg(not(feature = "no_panic"))]
+                panic!();
+            }
         } else {
             None
         }
@@ -722,8 +734,14 @@ impl<'a> UWordBounds<'a> {
     fn get_prev_cat(&self, idx: usize) -> Option<WordCat> {
         use crate::tables::word as wd;
         if idx > 0 {
-            let nch = self.string[..idx].chars().next_back().unwrap();
-            Some(wd::word_category(nch).2)
+            if let Some(nch) = self.string.at(..idx).chars().next_back() {
+                Some(wd::word_category(nch).2)
+            } else {
+                #[cfg(feature = "no_panic")]
+                return None;
+                #[cfg(not(feature = "no_panic"))]
+                panic!();
+            }
         } else {
             None
         }
@@ -804,53 +822,53 @@ impl<'a> Iterator for AsciiWordBoundIter<'a> {
 
         // 1) Keep horizontal whitespace together.
         // Spec: WB3d joins adjacent *WSegSpace* into a single segment.
-        if bytes[0] == b' ' {
+        if *bytes.at(0) == b' ' {
             let mut i = 1;
-            while i < len && bytes[i] == b' ' {
+            while i < len && *bytes.at(i) == b' ' {
                 i += 1;
             }
-            let word = &self.rest[..i];
+            let word = self.rest.at(..i);
             let pos = self.offset;
-            self.rest = &self.rest[i..];
+            self.rest = self.rest.at(i..);
             self.offset += i;
             return Some((pos, word));
         }
 
         // 2) Core-run (letters/digits/underscore + infix)
         // Spec: ALetter × ALetter, Numeric × Numeric etc. (WB5–WB13b)
-        if Self::is_core(bytes[0]) {
+        if Self::is_core(*bytes.at(0)) {
             let mut i = 1;
             while i < len {
-                let b = bytes[i];
+                let b = *bytes.at(i);
                 if Self::is_core(b)
-                    || (i + 1 < len && Self::is_infix(b, bytes[i - 1], bytes[i + 1]))
+                    || (i + 1 < len && Self::is_infix(b, *bytes.at(i - 1), *bytes.at(i + 1)))
                 {
                     i += 1;
                 } else {
                     break;
                 }
             }
-            let word = &self.rest[..i];
+            let word = self.rest.at(..i);
             let pos = self.offset;
-            self.rest = &self.rest[i..];
+            self.rest = self.rest.at(i..);
             self.offset += i;
             return Some((pos, word));
         }
 
         // 3) Do not break within CRLF.
         // Spec: WB3 treats CR+LF as a single non‑breaking pair.
-        if bytes[0] == b'\r' && len >= 2 && bytes[1] == b'\n' {
-            let word = &self.rest[..2];
+        if *bytes.at(0) == b'\r' && len >= 2 && *bytes.at(1) == b'\n' {
+            let word = self.rest.at(..2);
             let pos = self.offset;
-            self.rest = &self.rest[2..];
+            self.rest = self.rest.at(2..);
             self.offset += 2;
             Some((pos, word))
         } else {
             // 4) Otherwise, break everywhere
             // Spec: the catch‑all rule WB999.
-            let word = &self.rest[..1];
+            let word = self.rest.at(..1);
             let pos = self.offset;
-            self.rest = &self.rest[1..];
+            self.rest = self.rest.at(1..);
             self.offset += 1;
             Some((pos, word))
         }
@@ -868,55 +886,55 @@ impl<'a> DoubleEndedIterator for AsciiWordBoundIter<'a> {
 
         // 1) Group runs of spaces
         // Spec: WB3d joins adjacent *WSegSpace* into a single segment.
-        if bytes[len - 1] == b' ' {
+        if *bytes.at(len - 1) == b' ' {
             // find start of this last run of spaces
             let mut start = len - 1;
-            while start > 0 && bytes[start - 1] == b' ' {
+            while start > 0 && *bytes.at(start - 1) == b' ' {
                 start -= 1;
             }
-            let word = &rest[start..];
+            let word = rest.at(start..);
             let pos = self.offset + start;
-            self.rest = &rest[..start];
+            self.rest = rest.at(..start);
             return Some((pos, word));
         }
 
         // 2) Trailing Core-run (letters/digits/underscore + infix)
         // Spec: ALetter × ALetter, Numeric × Numeric etc. (WB5–WB13b)
-        if Self::is_core(bytes[len - 1]) {
+        if Self::is_core(*bytes.at(len - 1)) {
             // scan backwards as long as we see `is_core` or an `is_infix`
             let mut start = len - 1;
             while start > 0 {
-                let b = bytes[start - 1];
-                let prev = if start >= 2 { bytes[start - 2] } else { b };
-                let next = bytes[start]; // the byte we just included
+                let b = *bytes.at(start - 1);
+                let prev = if start >= 2 { *bytes.at(start - 2) } else { b };
+                let next = *bytes.at(start); // the byte we just included
                 if Self::is_core(b) || Self::is_infix(b, prev, next) {
                     start -= 1;
                 } else {
                     break;
                 }
             }
-            let word = &rest[start..];
+            let word = rest.at(start..);
             let pos = self.offset + start;
-            self.rest = &rest[..start];
+            self.rest = rest.at(..start);
             return Some((pos, word));
         }
 
         // 3) Non-core: CR+LF as one token, otherwise single char
         // Spec: WB3 treats CR+LF as a single non‑breaking pair.
-        if len >= 2 && bytes[len - 2] == b'\r' && bytes[len - 1] == b'\n' {
+        if len >= 2 && *bytes.at(len - 2) == b'\r' && *bytes.at(len - 1) == b'\n' {
             let start = len - 2;
-            let word = &rest[start..];
+            let word = rest.at(start..);
             let pos = self.offset + start;
-            self.rest = &rest[..start];
+            self.rest = rest.at(..start);
             return Some((pos, word));
         }
 
         // 4) Fallback – every other byte is its own segment
         // Spec: the catch‑all rule WB999.
         let start = len - 1;
-        let word = &rest[start..];
+        let word = rest.at(start..);
         let pos = self.offset + start;
-        self.rest = &rest[..start];
+        self.rest = rest.at(..start);
         Some((pos, word))
     }
 }

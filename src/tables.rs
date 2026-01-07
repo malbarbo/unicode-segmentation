@@ -488,6 +488,7 @@ pub fn is_incb_linker(c: char) -> bool {
 
 pub mod grapheme {
     use core::result::Result::{Ok, Err};
+    use crate::GetAt;
 
     pub use self::GraphemeCat::*;
 
@@ -520,12 +521,12 @@ pub mod grapheme {
             else { Greater }
         }) {
             Ok(idx) => {
-                let (lower, upper, cat) = r[idx];
+                let (lower, upper, cat) = *r.at(idx);
                 (lower as u32, upper as u32, cat)
             }
             Err(idx) => {
                 (
-                    if idx > 0 { r[idx-1].1 as u32 + 1 } else { default_lower },
+                    if idx > 0 { r.at(idx-1).1 as u32 + 1 } else { default_lower },
                     r.get(idx).map(|c|c.0 as u32 - 1).unwrap_or(default_upper),
                     GC_Any,
                 )
@@ -543,7 +544,7 @@ pub mod grapheme {
           // starting from the last covered index in the precomputed table and
           // ending with the length of the range table.
           1474..1480,
-          |r| (r[0] as usize)..((r[1] + 1) as usize)
+          |r| (*r.at(0) as usize)..((*r.at(1) + 1) as usize)
         );
 
         // Compute pessimistic default lower and upper bounds on the category.
@@ -551,7 +552,7 @@ pub mod grapheme {
         // in the table slice - these bounds has to apply.
         let lower = idx as u32 * lookup_interval;
         let upper = lower + lookup_interval - 1;
-        bsearch_range_value_table(c, &grapheme_cat_table[range], lower, upper)
+        bsearch_range_value_table(c, grapheme_cat_table.at(range), lower, upper)
     }
 
     const grapheme_cat_lookup: &[u16] = &[
@@ -1246,6 +1247,7 @@ pub mod grapheme {
 
 pub mod word {
     use core::result::Result::{Ok, Err};
+    use crate::GetAt;
 
     pub use self::WordCat::*;
 
@@ -1281,12 +1283,12 @@ pub mod word {
             else { Greater }
         }) {
             Ok(idx) => {
-                let (lower, upper, cat) = r[idx];
+                let (lower, upper, cat) = *r.at(idx);
                 (lower as u32, upper as u32, cat)
             }
             Err(idx) => {
                 (
-                    if idx > 0 { r[idx-1].1 as u32 + 1 } else { default_lower },
+                    if idx > 0 { r.at(idx-1).1 as u32 + 1 } else { default_lower },
                     r.get(idx).map(|c|c.0 as u32 - 1).unwrap_or(default_upper),
                     WC_Any,
                 )
@@ -1304,7 +1306,7 @@ pub mod word {
           // starting from the last covered index in the precomputed table and
           // ending with the length of the range table.
           1082..1085,
-          |r| (r[0] as usize)..((r[1] + 1) as usize)
+          |r| (*r.at(0) as usize)..((*r.at(1) + 1) as usize)
         );
 
         // Compute pessimistic default lower and upper bounds on the category.
@@ -1312,7 +1314,7 @@ pub mod word {
         // in the table slice - these bounds has to apply.
         let lower = idx as u32 * lookup_interval;
         let upper = lower + lookup_interval - 1;
-        bsearch_range_value_table(c, &word_cat_table[range], lower, upper)
+        bsearch_range_value_table(c, word_cat_table.at(range), lower, upper)
     }
 
     const word_cat_lookup: &[u16] = &[
@@ -1858,6 +1860,8 @@ pub mod word {
 pub mod emoji {
     use core::result::Result::{Ok, Err};
 
+    use crate::GetAt;
+
     pub use self::EmojiCat::*;
 
     #[allow(non_camel_case_types)]
@@ -1875,12 +1879,12 @@ pub mod emoji {
             else { Greater }
         }) {
             Ok(idx) => {
-                let (lower, upper, cat) = r[idx];
+                let (lower, upper, cat) = *r.at(idx);
                 (lower as u32, upper as u32, cat)
             }
             Err(idx) => {
                 (
-                    if idx > 0 { r[idx-1].1 as u32 + 1 } else { default_lower },
+                    if idx > 0 { r.at(idx-1).1 as u32 + 1 } else { default_lower },
                     r.get(idx).map(|c|c.0 as u32 - 1).unwrap_or(default_upper),
                     EC_Any,
                 )
@@ -1898,7 +1902,7 @@ pub mod emoji {
           // starting from the last covered index in the precomputed table and
           // ending with the length of the range table.
           77..78,
-          |r| (r[0] as usize)..((r[1] + 1) as usize)
+          |r| (*r.at(0) as usize)..((*r.at(1) + 1) as usize)
         );
 
         // Compute pessimistic default lower and upper bounds on the category.
@@ -1906,7 +1910,7 @@ pub mod emoji {
         // in the table slice - these bounds has to apply.
         let lower = idx as u32 * lookup_interval;
         let upper = lower + lookup_interval - 1;
-        bsearch_range_value_table(c, &emoji_cat_table[range], lower, upper)
+        bsearch_range_value_table(c, emoji_cat_table.at(range), lower, upper)
     }
 
     const emoji_cat_lookup: &[u8] = &[
@@ -2011,6 +2015,7 @@ pub mod emoji {
 }
 pub mod sentence {
     use core::result::Result::{Ok, Err};
+    use crate::GetAt;
 
     pub use self::SentenceCat::*;
 
@@ -2042,12 +2047,12 @@ pub mod sentence {
             else { Greater }
         }) {
             Ok(idx) => {
-                let (lower, upper, cat) = r[idx];
+                let (lower, upper, cat) = *r.at(idx);
                 (lower as u32, upper as u32, cat)
             }
             Err(idx) => {
                 (
-                    if idx > 0 { r[idx-1].1 as u32 + 1 } else { default_lower },
+                    if idx > 0 { r.at(idx-1).1 as u32 + 1 } else { default_lower },
                     r.get(idx).map(|c|c.0 as u32 - 1).unwrap_or(default_upper),
                     SC_Any,
                 )
@@ -2065,7 +2070,7 @@ pub mod sentence {
           // starting from the last covered index in the precomputed table and
           // ending with the length of the range table.
           2462..2474,
-          |r| (r[0] as usize)..((r[1] + 1) as usize)
+          |r| (*r.at(0) as usize)..((*r.at(1) + 1) as usize)
         );
 
         // Compute pessimistic default lower and upper bounds on the category.
@@ -2073,7 +2078,7 @@ pub mod sentence {
         // in the table slice - these bounds has to apply.
         let lower = idx as u32 * lookup_interval;
         let upper = lower + lookup_interval - 1;
-        bsearch_range_value_table(c, &sentence_cat_table[range], lower, upper)
+        bsearch_range_value_table(c, sentence_cat_table.at(range), lower, upper)
     }
 
     const sentence_cat_lookup: &[u16] = &[
